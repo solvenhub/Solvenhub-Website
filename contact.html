@@ -100,9 +100,14 @@
 <div class="form-row"><label for="inqTopic">I&rsquo;m interested in</label><select id="inqTopic" name="topic"><option>3-day free CCTV trial</option><option>24/7 CCTV monitoring plan</option><option>Referral program &mdash; 50% off</option><option>eBay / Amazon / Shopify store management</option><option>Digital marketing / brand identity</option><option>Something else</option></select></div>
 <div class="form-row"><label for="inqName">Your name</label><input id="inqName" name="name" type="text" autocomplete="name" placeholder="e.g. John" required></div>
 <div class="form-row"><label for="inqBiz">Business name <span>(optional)</span></label><input id="inqBiz" name="business" type="text" autocomplete="organization" placeholder="e.g. Sunrise Smoke Shop"></div>
+<div class="form-row"><label for="inqEmail">Email</label><input id="inqEmail" name="email" type="email" autocomplete="email" placeholder="e.g. john@yourbusiness.com"></div>
+<div class="form-row"><label for="inqPhone">Phone / WhatsApp number</label><input id="inqPhone" name="phone" type="tel" autocomplete="tel" placeholder="e.g. +1 555 123 4567"></div>
+<p class="form-note">Please provide at least one of email or phone so we can respond to your inquiry. Your contact details are used only to reply to this inquiry.</p>
 <div class="form-row"><label for="inqMsg">What do you need?</label><textarea id="inqMsg" name="message" placeholder="e.g. I need 24/7 monitoring for my two shops in Florida&hellip;" required></textarea></div>
 <input type="text" name="website" id="inqWebsite" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden;">
-<button class="btn btn-primary" type="submit">Request My Free Security Assessment &rarr;</button></form>
+<button class="btn btn-primary" type="submit" id="inqSubmit">Request My Free Security Assessment &rarr;</button>
+<p class="form-note" id="inqStatus" role="status" aria-live="polite"></p>
+<p class="form-note" id="inqFallback" hidden><a class="btn btn-primary" id="inqWhatsApp" href="https://wa.me/919326281981" target="_blank" rel="noopener noreferrer">Continue on WhatsApp</a></p></form>
 </div></section>
 
 <section class="light"><div class="wrap faq-layout"><div class="faq-aside"><div class="eyebrow">FAQ</div><h2>Before you message</h2><p>Quick answers so you know what to expect when you reach out.</p></div><div class="faq-list"><details><summary>How fast will I get a response?</summary><p>WhatsApp is monitored 24/7, so inquiries there get the fastest response. Calls and emails are answered by the team during working hours.</p></details><details><summary>How does onboarding work?</summary><p>We start with a short discovery call, review your camera setup and locations, agree on monitoring and escalation rules, then securely connect the feeds and begin monitoring with reporting.</p></details><details><summary>What information do you need from me?</summary><p>Your business name and locations, the camera system you use, how many cameras and sites you want covered, and what kind of reporting you want (hourly screenshots, Excel sheets, alerts).</p></details><details><summary>Do you work outside the United States?</summary><p>Our clients are US-based businesses. If you operate in the US, reach out and we will talk through your setup.</p></details></div></div></section>
@@ -206,30 +211,56 @@
   chatForm.addEventListener('submit',(event)=>{event.preventDefault();askChat(chatInput.value);chatInput.value='';});
   document.querySelectorAll('.chat-chip').forEach((button)=>button.addEventListener('click',()=>askChat(button.dataset.question)));
   const inquiryForm=document.getElementById('inquiryForm');
-  inquiryForm.addEventListener('submit',(event)=>{
+  let inquirySubmitting=false;
+  inquiryForm.addEventListener('submit',async (event)=>{
     event.preventDefault();
+    if(inquirySubmitting) return;
     const topic=document.getElementById('inqTopic').value;
     const name=document.getElementById('inqName').value.trim();
     const biz=document.getElementById('inqBiz').value.trim();
+    const emailRaw=document.getElementById('inqEmail').value.trim();
+    const phoneRaw=document.getElementById('inqPhone').value.trim();
     const msg=document.getElementById('inqMsg').value.trim();
-    if(!name||!msg) return;
+    const statusEl=document.getElementById('inqStatus');
+    const fallbackEl=document.getElementById('inqFallback');
+    const waLink=document.getElementById('inqWhatsApp');
+    const submitBtn=document.getElementById('inqSubmit');
+    function fail(text){ statusEl.textContent=text; }
+    if(!name||!msg){ fail('Please add your name and a short message.'); return; }
+    const email=emailRaw.toLowerCase();
+    if(email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ fail('That email address does not look valid — please check it, or provide a phone number instead.'); return; }
+    let phone='';
+    if(phoneRaw){
+      const plus=phoneRaw.trim().startsWith('+');
+      const digits=phoneRaw.replace(/\D/g,'');
+      if(digits.length<7||digits.length>15){ fail('That phone number does not look valid — please include your country code, e.g. +1 555 123 4567.'); return; }
+      phone=(plus?'+':'')+digits;
+    }
+    if(!email&&!phone){ fail('Please provide at least one contact method — email or phone / WhatsApp number — so we can respond.'); return; }
     if(window.shEvent) window.shEvent('contact_form_submit',{service_topic:topic});
     let text='Hi SolvenHub, I\'m '+name;
     if(biz) text+=' from '+biz;
     text+='. Interested in: '+topic+'. '+msg;
-    /* Also save the enquiry in the SolvenHub CRM (fire-and-forget). */
+    const waUrl='https://wa.me/919326281981?text='+encodeURIComponent(text);
+    /* Gesture-safe: open the tab synchronously inside the submit handler,
+       sever opener access, then navigate it after intake settles. */
+    const waTab=window.open('about:blank','_blank');
+    if(waTab){ try{ waTab.opener=null; }catch(e){} }
+    inquirySubmitting=true;
+    submitBtn.disabled=true;
+    statusEl.textContent='Sending your inquiry…';
+    let outcome='failed';
     try{
       var svc=null, tl=topic.toLowerCase();
       if(tl.indexOf('cctv')>-1||tl.indexOf('trial')>-1||tl.indexOf('referral')>-1) svc='cctv';
       else if(tl.indexOf('ebay')>-1||tl.indexOf('shopify')>-1||tl.indexOf('amazon')>-1) svc='ecommerce';
       else if(tl.indexOf('marketing')>-1||tl.indexOf('brand')>-1) svc='promo';
       var payload={name:name,business:biz,notes:'Topic: '+topic+'\n\n'+msg};
+      if(email) payload.email=email;
+      if(phone) payload.phone=phone;
       if(svc) payload.service_line=svc;
-      /* Honeypot: the CRM intake silently drops submissions with this field filled. */
       var hp=document.getElementById('inqWebsite');
       if(hp&&hp.value) payload.website=hp.value;
-      /* First-touch attribution -> CRM intake (existing supported fields only).
-         Never sent to GA4. */
       try{
         var at=window.shAttr||null;
         if(!at){ try{ at=JSON.parse(localStorage.getItem('sh_attr_v1')||'null'); }catch(ae1){} }
@@ -240,9 +271,31 @@
           payload.notes+='\n\n[attribution: landing='+(at.landing||'').slice(0,160)+' page='+location.pathname.slice(0,160)+']';
         }
       }catch(ae2){}
-      fetch('https://crm.solvenhub.com/api/leads/intake?token=32b806c28b914adf172844bc112870a30031558375dbb182c186901e477390f5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(function(){});
-    }catch(e){}
-    window.open('https://wa.me/919326281981?text='+encodeURIComponent(text),'_blank','noopener');
+      const ctrl=('AbortController' in window)?new AbortController():null;
+      const timer=ctrl?setTimeout(()=>ctrl.abort(),6000):null;
+      try{
+        const resp=await fetch('https://crm.solvenhub.com/api/leads/intake?token=32b806c28b914adf172844bc112870a30031558375dbb182c186901e477390f5',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:ctrl?ctrl.signal:undefined});
+        outcome=resp.ok?'saved':'rejected';
+      }catch(fetchErr){
+        outcome=(fetchErr&&fetchErr.name==='AbortError')?'timeout':'failed';
+      }finally{ if(timer) clearTimeout(timer); }
+    }catch(e){ outcome='failed'; }
+    if(outcome==='saved'){
+      statusEl.textContent='Thank you — your inquiry is saved. Opening WhatsApp so you can also message us directly.';
+    }else if(outcome==='timeout'){
+      statusEl.textContent='Your inquiry may already be saved — the connection timed out before we could confirm. Opening WhatsApp so your message definitely reaches us.';
+    }else{
+      statusEl.textContent='We could not save your inquiry just now, but WhatsApp is opening so your message still reaches us directly.';
+    }
+    if(waTab&&!waTab.closed){
+      waTab.location.href=waUrl;
+    }else{
+      waLink.href=waUrl;
+      fallbackEl.hidden=false;
+      statusEl.textContent+=' If WhatsApp did not open, use the Continue on WhatsApp button below.';
+    }
+    inquirySubmitting=false;
+    submitBtn.disabled=false;
   });
 </script>
 <div class="consent-banner" id="consentBanner" role="dialog" aria-live="polite" aria-label="Cookie consent" hidden>
